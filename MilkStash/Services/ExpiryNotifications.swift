@@ -13,13 +13,20 @@ enum ExpiryNotifications {
     /// Posted when the user taps an expiry notification — Home opens Use Milk.
     static let openUseMilk = Notification.Name("ffOpenUseMilk")
 
-    /// Plain-data snapshot so scheduling can hop queues without touching models.
+    /// Plain-data snapshot so scheduling can hop queues without touching
+    /// models — including the pre-formatted date, since the shared
+    /// DateFormatter is main-thread-only.
     struct Item: Sendable {
         let id: UUID
         let bagCount: Int
         let totalOz: Double
         let expires: Date
+        let expiresText: String
     }
+
+    /// iOS caps pending local notifications at 64 per app; leave headroom and
+    /// keep the soonest expiries, which are the ones that matter.
+    private static let maxScheduled = 50
 
     /// Contextual ask: called right after the user saves their first Brick,
     /// when a reminder about that Brick is an obvious next benefit.
@@ -31,24 +38,35 @@ enum ExpiryNotifications {
     }
 
     /// Rebuild all pending expiry reminders from the current stash.
+    /// Called on the main actor; everything crossing into the notification
+    /// center's queues below is plain Sendable data.
     static func refresh(bags: [MilkBag]) {
         let items = bags
             .filter { $0.status == .inStash && $0.milkBagCount > 0 }
-            .map { Item(id: $0.id, bagCount: $0.milkBagCount, totalOz: $0.totalVolumeOz, expires: $0.expirationDate) }
+            .sorted { $0.expirationDate < $1.expirationDate }
+            .prefix(maxScheduled)
+            .map {
+                Item(id: $0.id,
+                     bagCount: $0.milkBagCount,
+                     totalOz: $0.totalVolumeOz,
+                     expires: $0.expirationDate,
+                     expiresText: DateFormatter.freeze.string(from: $0.expirationDate))
+            }
+        let prefix = identifierPrefix
 
         let center = UNUserNotificationCenter.current()
         center.getNotificationSettings { settings in
             guard settings.authorizationStatus == .authorized
                     || settings.authorizationStatus == .provisional else { return }
             center.getPendingNotificationRequests { pending in
-                let ours = pending.map(\.identifier).filter { $0.hasPrefix(identifierPrefix) }
+                let ours = pending.map(\.identifier).filter { $0.hasPrefix(prefix) }
                 center.removePendingNotificationRequests(withIdentifiers: ours)
-                schedule(items, center: center)
+                schedule(Array(items), idPrefix: prefix, center: center)
             }
         }
     }
 
-    private static func schedule(_ items: [Item], center: UNUserNotificationCenter) {
+    private nonisolated static func schedule(_ items: [Item], idPrefix: String, center: UNUserNotificationCenter) {
         let cal = Calendar.current
         let now = Date()
 
@@ -67,13 +85,13 @@ enum ExpiryNotifications {
             content.title = "Use this milk soon"
             let bags = "\(item.bagCount) bag\(item.bagCount == 1 ? "" : "s")"
             let oz = String(format: "%.0f oz", item.totalOz)
-            content.body = "\(bags) (\(oz)) expire\(item.bagCount == 1 ? "s" : "") on \(DateFormatter.freeze.string(from: item.expires)) — oldest first."
+            content.body = "\(bags) (\(oz)) expire\(item.bagCount == 1 ? "s" : "") on \(item.expiresText) — oldest first."
             content.sound = .default
             content.userInfo = ["action": "useMilk"]
 
             let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
             center.add(UNNotificationRequest(
-                identifier: identifierPrefix + item.id.uuidString,
+                identifier: idPrefix + item.id.uuidString,
                 content: content,
                 trigger: trigger
             ))

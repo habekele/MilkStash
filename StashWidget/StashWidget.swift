@@ -78,15 +78,39 @@ struct StashProvider: TimelineProvider {
     }
 }
 
-// MARK: - Palette (mirrors the app's warm tokens)
+// MARK: - Palette (mirrors the app's warm tokens, dark-adaptive)
 
 private extension Color {
-    static let wInk   = Color(red: 0.165, green: 0.133, blue: 0.094)
-    static let wInk2  = Color(red: 0.361, green: 0.306, blue: 0.251)
-    static let wInk3  = Color(red: 0.549, green: 0.494, blue: 0.439)
-    static let wTerra = Color(red: 0.769, green: 0.471, blue: 0.251)
-    static let wBgTop = Color(red: 0.992, green: 0.980, blue: 0.961)
-    static let wBgBot = Color(red: 0.961, green: 0.949, blue: 0.922)
+    static let wInk = Color(UIColor { t in
+        t.userInterfaceStyle == .dark
+            ? UIColor(red: 0.961, green: 0.941, blue: 0.910, alpha: 1)
+            : UIColor(red: 0.165, green: 0.133, blue: 0.094, alpha: 1)
+    })
+    static let wInk2 = Color(UIColor { t in
+        t.userInterfaceStyle == .dark
+            ? UIColor(red: 0.784, green: 0.722, blue: 0.604, alpha: 1)
+            : UIColor(red: 0.361, green: 0.306, blue: 0.251, alpha: 1)
+    })
+    static let wInk3 = Color(UIColor { t in
+        t.userInterfaceStyle == .dark
+            ? UIColor(red: 0.643, green: 0.584, blue: 0.498, alpha: 1)
+            : UIColor(red: 0.478, green: 0.420, blue: 0.361, alpha: 1)
+    })
+    static let wTerra = Color(UIColor { t in
+        t.userInterfaceStyle == .dark
+            ? UIColor(red: 0.831, green: 0.533, blue: 0.353, alpha: 1)
+            : UIColor(red: 0.698, green: 0.416, blue: 0.196, alpha: 1)
+    })
+    static let wBgTop = Color(UIColor { t in
+        t.userInterfaceStyle == .dark
+            ? UIColor(red: 0.200, green: 0.173, blue: 0.133, alpha: 1)
+            : UIColor(red: 0.992, green: 0.980, blue: 0.961, alpha: 1)
+    })
+    static let wBgBot = Color(UIColor { t in
+        t.userInterfaceStyle == .dark
+            ? UIColor(red: 0.165, green: 0.133, blue: 0.094, alpha: 1)
+            : UIColor(red: 0.961, green: 0.949, blue: 0.922, alpha: 1)
+    })
 }
 
 // MARK: - Views

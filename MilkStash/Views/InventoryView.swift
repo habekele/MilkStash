@@ -607,13 +607,6 @@ struct FFInventoryRow: View {
             to: bag.expirationDate).day ?? 0
     }
 
-    private var statusColor: Color {
-        if bag.isExpired                  { return Color.milkDanger }
-        if bag.isExpiringSoon(within: 14) { return Color.ffButter }
-        if bag.status == .inStash         { return Color.ffSage }
-        return Color.ffInk3
-    }
-
     var body: some View {
         HStack(spacing: Space.m) {
             // Calendar block
