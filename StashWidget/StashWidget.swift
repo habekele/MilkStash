@@ -125,9 +125,22 @@ struct StashWidgetEntryView: View {
             circular
         case .accessoryRectangular:
             rectangular
+        case .systemMedium:
+            medium
         default:
             small
         }
+    }
+
+    /// Days from the entry date to the soonest expiry, if any.
+    private var soonestExpiryDays: Int? {
+        guard let soonest = entry.snapshot.soonestExpiry else { return nil }
+        let days = Calendar.current.dateComponents(
+            [.day],
+            from: Calendar.current.startOfDay(for: entry.date),
+            to: soonest
+        ).day
+        return days.map { max($0, 0) }
     }
 
     private var small: some View {
@@ -163,6 +176,64 @@ struct StashWidgetEntryView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .containerBackground(for: .widget) {
             LinearGradient(colors: [.wBgTop, .wBgBot], startPoint: .top, endPoint: .bottom)
+        }
+    }
+
+    private var medium: some View {
+        HStack(alignment: .bottom, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 5) {
+                    Image(systemName: "snowflake")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.wTerra)
+                    Text("YOUR STASH")
+                        .font(.system(size: 10, weight: .medium))
+                        .tracking(1.2)
+                        .foregroundStyle(Color.wInk3)
+                }
+                Spacer(minLength: 0)
+                if entry.snapshot.hasData {
+                    Text(entry.snapshot.volumeText)
+                        .font(.system(size: 30, weight: .regular, design: .serif))
+                        .foregroundStyle(Color.wInk)
+                        .minimumScaleFactor(0.6)
+                        .lineLimit(1)
+                    Text(entry.snapshot.daysText)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.wInk2)
+                } else {
+                    Text("Open FreezeFlow to start tracking")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.wInk2)
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            if entry.snapshot.hasData {
+                VStack(alignment: .leading, spacing: 10) {
+                    mediumStat(value: "\(entry.snapshot.bags)", label: entry.snapshot.bags == 1 ? "milk bag" : "milk bags")
+                    mediumStat(value: "\(entry.snapshot.bricks)", label: entry.snapshot.bricks == 1 ? "brick" : "bricks")
+                    if let days = soonestExpiryDays {
+                        mediumStat(value: days == 0 ? "today" : "\(days)d", label: "next expiry")
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .containerBackground(for: .widget) {
+            LinearGradient(colors: [.wBgTop, .wBgBot], startPoint: .top, endPoint: .bottom)
+        }
+    }
+
+    private func mediumStat(value: String, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(value)
+                .font(.system(size: 15, weight: .semibold, design: .serif))
+                .foregroundStyle(Color.wInk)
+            Text(label)
+                .font(.system(size: 10))
+                .foregroundStyle(Color.wInk3)
         }
     }
 
@@ -208,7 +279,7 @@ struct StashWidget: Widget {
         }
         .configurationDisplayName("Stash at a Glance")
         .description("Your frozen milk total and days of supply.")
-        .supportedFamilies([.systemSmall, .accessoryRectangular, .accessoryCircular])
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular])
     }
 }
 
