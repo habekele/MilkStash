@@ -22,6 +22,17 @@ struct HomeView: View {
     @State private var showUseMilk = false
     @State private var showAlerts = false
 
+    // Encouragement strips are dismissable so the page doesn't stack banners.
+    // The weekly one returns each new week (its number changes); the empty
+    // "use first" one stays gone for good.
+    @AppStorage("encouragement_weekly_dismissed_week") private var weeklyDismissedWeek = ""
+    @AppStorage("encouragement_use_soon_empty_dismissed") private var useSoonEmptyDismissed = false
+
+    private var currentWeekStamp: String {
+        let comps = Calendar.current.dateComponents([.yearForWeekOfYear, .weekOfYear], from: Date())
+        return "\(comps.yearForWeekOfYear ?? 0)-\(comps.weekOfYear ?? 0)"
+    }
+
     // MARK: - Date header helpers
     private static let dayFormatter: DateFormatter = {
         let f = DateFormatter(); f.dateFormat = "EEE"; return f
@@ -101,9 +112,14 @@ struct HomeView: View {
                         .clipShape(RoundedRectangle(cornerRadius: Radius.l))
                         .overlay(RoundedRectangle(cornerRadius: Radius.l).stroke(Color.ffButter.opacity(0.25), lineWidth: 0.5))
                     }
-                    if weeklyDeltaOz > 0 {
+                    if weeklyDeltaOz > 0 && weeklyDismissedWeek != currentWeekStamp {
                         FFEncouragement(
-                            message: "You're up \(UnitConversion.formatted(weeklyDeltaOz, in: unit)) this week. Steady and strong."
+                            message: "You're up \(UnitConversion.formatted(weeklyDeltaOz, in: unit)) this week. Steady and strong.",
+                            onDismiss: {
+                                withAnimation(.easeOut(duration: 0.2)) {
+                                    weeklyDismissedWeek = currentWeekStamp
+                                }
+                            }
                         )
                     }
                     useSoonSection
@@ -331,10 +347,16 @@ struct HomeView: View {
 
     // MARK: - Use Soon Section
 
+    @ViewBuilder
     private var useSoonSection: some View {
         let expiring = vm.expiringSoon(stashBags)
 
-        return VStack(alignment: .leading, spacing: 12) {
+        // Once the empty-state strip is dismissed, the whole section stays out
+        // of the way until there's actually something to use first.
+        if expiring.isEmpty && useSoonEmptyDismissed {
+            EmptyView()
+        } else {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 FFEyebrow(text: "USE FIRST")
                 Spacer()
@@ -350,7 +372,12 @@ struct HomeView: View {
             if expiring.isEmpty {
                 FFEncouragement(
                     message: "No Bricks expiring within \(vm.expiringSoonFilter) days. You're on track!",
-                    icon: "checkmark.seal.fill"
+                    icon: "checkmark.seal.fill",
+                    onDismiss: {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            useSoonEmptyDismissed = true
+                        }
+                    }
                 )
             } else {
                 FFCard(padding: 0) {
@@ -365,6 +392,7 @@ struct HomeView: View {
                     .padding(.vertical, 4)
                 }
             }
+        }
         }
     }
 
@@ -443,6 +471,11 @@ struct FFExpiringRow: View {
         daysLeft <= 3 ? Color.milkDanger : daysLeft <= 7 ? Color.ffButter : Color.ffTerra
     }
 
+    // Text needs the darker butter cut; fills and headers keep the bright one.
+    private var urgencyTextColor: Color {
+        daysLeft <= 3 ? Color.milkDanger : daysLeft <= 7 ? Color.ffButterText : Color.ffTerra
+    }
+
     var body: some View {
         HStack(spacing: Space.m) {
             // Calendar block
@@ -455,7 +488,7 @@ struct FFExpiringRow: View {
                     .background(urgencyColor)
                 Text(DateFormatter.calDay.string(from: bag.freezeDate))
                     .font(.ff(size: 18, weight: .bold, design: .serif))
-                    .foregroundStyle(urgencyColor)
+                    .foregroundStyle(urgencyTextColor)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 3)
                     .background(urgencyColor.opacity(0.12))
@@ -483,7 +516,7 @@ struct FFExpiringRow: View {
                     .foregroundStyle(Color.ffInk)
                 Text(daysLeft <= 0 ? "TODAY" : "\(daysLeft)d left")
                     .font(.ff(size: 10, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(urgencyColor)
+                    .foregroundStyle(urgencyTextColor)
             }
         }
         .padding(.horizontal, Space.l)

@@ -44,24 +44,29 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 10) {
+                VStack(spacing: Space.l) {
                     headerArea
                     displaySection
-                    expirationSection
                     babySection
-                    fifoSection
-                    aboutSection
+                    bricksSection
+                    dataSection
                     footerText
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 4)
-                .padding(.bottom, 80)
+                .padding(.bottom, Space.tabBarClearance)
             }
             .background(Color.ffBg.ignoresSafeArea())
             .tracksTabBar()
             .navigationBarHidden(true)
             .onAppear {
                 refreshEditableText(using: appSettings)
+            }
+            .onChange(of: focusDailyOz) { _, focused in
+                if !focused { commitDailyGoal() }
+            }
+            .onChange(of: focusThreshold) { _, focused in
+                if !focused { commitThreshold() }
             }
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
@@ -115,9 +120,12 @@ struct SettingsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 130)
+                .frame(width: 170)
                 .tint(Color.ffTerra)
             }
+            .padding(.vertical, 4)
+
+            FFDivider()
 
             // Appearance picker
             settingsRow {
@@ -129,46 +137,9 @@ struct SettingsView: View {
                     Text("Dark").tag("dark")
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 160)
+                .frame(width: 170)
             }
-        }
-    }
-
-    // MARK: - Expiration Section
-
-    private var expirationSection: some View {
-        settingsSection(title: "EXPIRATION") {
-            VStack(spacing: 0) {
-                ForEach([3, 6, 12], id: \.self) { months in
-                    let isSelected = appSettings.defaultExpirationMonths == months
-                    Button {
-                        mutateSettings { $0.defaultExpirationMonths = months }
-                    } label: {
-                        HStack {
-                            Text("\(months) months")
-                                .font(.ff(size: 15))
-                                .foregroundStyle(Color.ffInk)
-                            Spacer()
-                            ZStack {
-                                Circle()
-                                    .stroke(isSelected ? Color.ffTerra : Color.ffLine, lineWidth: 2)
-                                    .frame(width: 20, height: 20)
-                                if isSelected {
-                                    Circle()
-                                        .fill(Color.ffTerra)
-                                        .frame(width: 11, height: 11)
-                                }
-                            }
-                        }
-                        .padding(.vertical, 10)
-                    }
-                    .buttonStyle(.plain)
-
-                    if months != 12 {
-                        FFDivider()
-                    }
-                }
-            }
+            .padding(.vertical, 4)
         }
     }
 
@@ -177,154 +148,145 @@ struct SettingsView: View {
     private var babySection: some View {
         settingsSection(title: "YOUR BABY") {
             VStack(spacing: 0) {
-                babyRow(
+                numericRow(
                     icon: "drop.fill",
                     label: "Daily intake",
-                    unit: appSettings.preferredUnit.rawValue + "/day"
-                ) {
-                    TextField("25", text: $dailyOzText)
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.trailing)
-                        .focused($focusDailyOz)
-                        .font(.ff(size: 17, weight: .semibold, design: .serif))
-                        .foregroundStyle(Color.ffTerra)
-                        .monospacedDigit()
-                        .fixedSize()
-                        .onChange(of: focusDailyOz) { _, focused in
-                            if !focused { commitDailyGoal() }
-                        }
-                }
+                    suffix: appSettings.preferredUnit.rawValue + "/day",
+                    text: $dailyOzText,
+                    focus: $focusDailyOz
+                )
 
-                babyRow(
+                FFDivider()
+
+                numericRow(
                     icon: "exclamationmark.triangle",
                     label: "Low stash alert",
-                    unit: appSettings.preferredUnit.rawValue
-                ) {
-                    TextField("100", text: $thresholdText)
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.trailing)
-                        .focused($focusThreshold)
-                        .font(.ff(size: 17, weight: .semibold, design: .serif))
-                        .foregroundStyle(Color.ffTerra)
-                        .monospacedDigit()
-                        .fixedSize()
-                        .onChange(of: focusThreshold) { _, focused in
-                            if !focused { commitThreshold() }
-                        }
-                }
+                    suffix: appSettings.preferredUnit.rawValue,
+                    text: $thresholdText,
+                    focus: $focusThreshold
+                )
 
-                babyRow(
-                    icon: "target",
-                    label: "Goal duration",
-                    unit: "months"
-                ) {
-                    Button {
-                        onEditGoal?()
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text("\(appSettings.goalMonths)")
-                                .font(.ff(size: 17, weight: .semibold, design: .serif))
-                                .foregroundStyle(Color.ffTerra)
-                                .monospacedDigit()
-                            Image(systemName: "chevron.right")
-                                .font(.ff(size: 12, weight: .semibold))
-                                .foregroundStyle(Color.ffInk3)
-                        }
-                        .contentShape(Rectangle())
+                FFDivider()
+
+                // Navigation row: gray value + chevron, so it reads differently
+                // from the editable fields above.
+                Button {
+                    onEditGoal?()
+                } label: {
+                    HStack(spacing: 10) {
+                        settingsLabel(icon: "target", label: "Goal duration")
+                        Spacer(minLength: 8)
+                        Text("\(appSettings.goalMonths) month\(appSettings.goalMonths == 1 ? "" : "s")")
+                            .font(.ff(size: 15))
+                            .foregroundStyle(Color.ffInk2)
+                        Image(systemName: "chevron.right")
+                            .font(.ff(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.ffInk4)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(onEditGoal == nil)
-                    .accessibilityHint("Opens the Journey tab to change your goal")
+                    .padding(.vertical, 12)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .disabled(onEditGoal == nil)
+                .accessibilityHint("Opens the Journey tab to change your goal")
             }
         }
     }
 
-    @ViewBuilder
-    private func babyRow<Value: View>(
+    /// Editable value in a visible field chip — bare numbers don't read as
+    /// tappable inputs.
+    private func numericRow(
         icon: String,
         label: String,
-        unit: String,
-        @ViewBuilder value: () -> Value
+        suffix: String,
+        text: Binding<String>,
+        focus: FocusState<Bool>.Binding
     ) -> some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .font(.ff(size: 14))
-                    .foregroundStyle(Color.ffInk3)
-                    .frame(width: 20)
-                HStack(spacing: 6) {
-                    Text(label)
-                        .font(.ff(size: 15))
-                        .foregroundStyle(Color.ffInk)
-                    Text("(\(unit))")
-                        .font(.ff(size: 12, design: .monospaced))
-                        .foregroundStyle(Color.ffInk3)
-                }
-            }
+        HStack(spacing: 10) {
+            settingsLabel(icon: icon, label: label)
             Spacer(minLength: 8)
-            value()
+            TextField("0", text: text)
+                .keyboardType(.decimalPad)
+                .focused(focus)
+                .multilineTextAlignment(.center)
+                .font(.ff(size: 16, weight: .semibold, design: .serif))
+                .foregroundStyle(Color.ffTerra)
+                .monospacedDigit()
+                .frame(width: 56)
+                .padding(.vertical, 6)
+                .background(Color.ffSurface2, in: RoundedRectangle(cornerRadius: Radius.s))
+                .overlay(RoundedRectangle(cornerRadius: Radius.s).stroke(Color.ffLine, lineWidth: 0.5))
+            Text(suffix)
+                .font(.ff(size: 12, design: .monospaced))
+                .foregroundStyle(Color.ffInk3)
+                .frame(width: 50, alignment: .leading)
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
     }
 
-    // MARK: - FIFO Section
+    // MARK: - Bricks Section
 
-    private var fifoSection: some View {
-        settingsSection(title: "FIFO OPTIONS") {
-            Toggle(isOn: Binding(
-                get: { appSettings.includeExpiredInFIFO },
-                set: { v in mutateSettings { $0.includeExpiredInFIFO = v } }
-            )) {
-                settingsLabel(icon: "clock.arrow.circlepath", label: "Include expired in FIFO")
+    private var bricksSection: some View {
+        settingsSection(title: "BRICKS") {
+            VStack(spacing: 0) {
+                settingsRow {
+                    settingsLabel(icon: "hourglass", label: "Expire after")
+                } value: {
+                    Picker("Expire after", selection: Binding(
+                        get: { appSettings.defaultExpirationMonths },
+                        set: { v in mutateSettings { $0.defaultExpirationMonths = v } }
+                    )) {
+                        Text("3 mo").tag(3)
+                        Text("6 mo").tag(6)
+                        Text("12 mo").tag(12)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 170)
+                }
+                .padding(.vertical, 4)
+
+                FFDivider()
+
+                Toggle(isOn: Binding(
+                    get: { appSettings.includeExpiredInFIFO },
+                    set: { v in mutateSettings { $0.includeExpiredInFIFO = v } }
+                )) {
+                    settingsLabel(icon: "clock.arrow.circlepath", label: "Include expired in Use Milk")
+                }
+                .tint(Color.ffTerra)
+                .padding(.vertical, 8)
             }
-            .tint(Color.ffTerra)
         }
     }
 
-    // MARK: - About Section
+    // MARK: - Data Section
 
-    private var aboutSection: some View {
-        settingsSection(title: "ABOUT") {
-            settingsRow {
-                settingsLabel(icon: "arrow.left.arrow.right", label: "Unit conversion")
-            } value: {
-                Text("1 oz = 29.57 mL")
-                    .font(.ff(size: 12, design: .monospaced))
-                    .foregroundStyle(Color.ffInk3)
-                    .multilineTextAlignment(.trailing)
-            }
-
-
-            ShareLink(item: CSVExport(text: stashCSV()),
-                      preview: SharePreview("FreezeFlow stash export")) {
-                HStack {
-                    settingsLabel(icon: "square.and.arrow.up", label: "Export stash (CSV)")
-                    Spacer()
+    private var dataSection: some View {
+        settingsSection(title: "YOUR DATA") {
+            VStack(spacing: 0) {
+                ShareLink(item: CSVExport(text: stashCSV()),
+                          preview: SharePreview("FreezeFlow stash export")) {
+                    HStack {
+                        settingsLabel(icon: "square.and.arrow.up", label: "Export stash (CSV)")
+                        Spacer()
+                    }
+                    .padding(.vertical, 12)
+                    .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.vertical, 8)
+                .buttonStyle(.plain)
 
-            ShareLink(item: CSVExport(text: historyCSV()),
-                      preview: SharePreview("FreezeFlow history export")) {
-                HStack {
-                    settingsLabel(icon: "square.and.arrow.up", label: "Export history (CSV)")
-                    Spacer()
+                FFDivider()
+
+                ShareLink(item: CSVExport(text: historyCSV()),
+                          preview: SharePreview("FreezeFlow history export")) {
+                    HStack {
+                        settingsLabel(icon: "square.and.arrow.up", label: "Export history (CSV)")
+                        Spacer()
+                    }
+                    .padding(.vertical, 12)
+                    .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.vertical, 8)
-
-            settingsRow {
-                settingsLabel(icon: "info.circle", label: "App version")
-            } value: {
-                Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
-                    .font(.ff(size: 14, design: .monospaced))
-                    .foregroundStyle(Color.ffInk3)
-                    .multilineTextAlignment(.trailing)
+                .buttonStyle(.plain)
             }
         }
     }
@@ -332,11 +294,14 @@ struct SettingsView: View {
     // MARK: - Footer
 
     private var footerText: some View {
-        Text("FreezeFlow v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0") · Made with care")
-            .font(.ff(size: 12))
-            .foregroundStyle(Color.ffInk4)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 8)
+        VStack(spacing: 3) {
+            Text("FreezeFlow v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0") · Made with care")
+            Text("1 oz = 29.57 mL")
+        }
+        .font(.ff(size: 12))
+        .foregroundStyle(Color.ffInk3)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 8)
     }
 
     // MARK: - Commit edits (on focus loss, not per keystroke)
@@ -407,8 +372,12 @@ struct SettingsView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             FFEyebrow(text: title)
+            // The explicit VStack matters: FFCard styles its content as one
+            // view, so loose siblings would each get their own card shape.
             FFCard(padding: 12) {
-                content()
+                VStack(spacing: 0) {
+                    content()
+                }
             }
         }
     }

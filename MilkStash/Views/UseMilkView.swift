@@ -506,7 +506,7 @@ struct ManualBagPickerRow: View {
                     .background(calColor)
                 Text(DateFormatter.calDay.string(from: bag.freezeDate))
                     .font(.ff(size: 16, weight: .bold, design: .serif))
-                    .foregroundStyle(calColor)
+                    .foregroundStyle(bag.isExpiringSoon(within: 14) ? Color.ffButterText : Color.ffTerra)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 2)
                     .background(calColor.opacity(0.12))

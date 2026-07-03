@@ -238,9 +238,10 @@ enum Space {
     static let xxl: CGFloat = 32
     /// Standard horizontal screen padding. Matches iOS system default feel.
     static let screenPad: CGFloat = 20
-    /// Extra breathing room above the floating tab bar (the bar itself
-    /// already reserves space via safeAreaInset).
-    static let tabBarClearance: CGFloat = 8
+    /// Bottom padding for scroll content so the last element rests fully above
+    /// the floating tab bar at max scroll (bar ≈ 58pt tall + margin). Without
+    /// this, the pill covers whatever sits at the bottom of the page.
+    static let tabBarClearance: CGFloat = 72
 }
 
 /// Four-tier corner radius scale. Small inline tiles, buttons/rows, cards, and hero.
@@ -306,11 +307,12 @@ extension Color {
             : UIColor(red: 0.361, green: 0.306, blue: 0.251, alpha: 1)  // #5C4E40
     })
 
-    // Tertiary text
+    // Tertiary text — tuned to clear 4.5:1 on bg/surface in both modes; the
+    // captions and eyebrows it paints are 10–13pt.
     static let ffInk3 = Color(UIColor { t in
         t.userInterfaceStyle == .dark
-            ? UIColor(red: 0.549, green: 0.494, blue: 0.416, alpha: 1)  // #8C7E6A
-            : UIColor(red: 0.549, green: 0.494, blue: 0.439, alpha: 1)  // #8C7E70
+            ? UIColor(red: 0.643, green: 0.584, blue: 0.498, alpha: 1)  // #A4957F
+            : UIColor(red: 0.478, green: 0.420, blue: 0.361, alpha: 1)  // #7A6B5C
     })
 
     // Quaternary / icons
@@ -320,11 +322,13 @@ extension Color {
             : UIColor(red: 0.690, green: 0.627, blue: 0.565, alpha: 1)  // #B0A090
     })
 
-    // Terracotta (primary accent)
+    // Terracotta (primary accent) — light mode deepened slightly so 13–14pt
+    // terra labels land near 4:1 (Apple's system blue territory) and white
+    // text on terra CTAs gains contrast with it.
     static let ffTerra = Color(UIColor { t in
         t.userInterfaceStyle == .dark
             ? UIColor(red: 0.831, green: 0.533, blue: 0.353, alpha: 1)  // #D4885A
-            : UIColor(red: 0.769, green: 0.471, blue: 0.251, alpha: 1)  // #C47840
+            : UIColor(red: 0.698, green: 0.416, blue: 0.196, alpha: 1)  // #B26A32
     })
 
     // Terracotta soft background
@@ -355,6 +359,15 @@ extension Color {
             : UIColor(red: 0.788, green: 0.659, blue: 0.298, alpha: 1)  // #C9A84C
     })
 
+    // Butter as TEXT — the badge/caption ochre. Base ffButter measures ~2.2:1
+    // on light surfaces, unreadable at the 10pt "3d left" sizes it labels;
+    // this darker cut clears 4.5:1. Keep base ffButter for icons/fills/borders.
+    static let ffButterText = Color(UIColor { t in
+        t.userInterfaceStyle == .dark
+            ? UIColor(red: 0.878, green: 0.749, blue: 0.404, alpha: 1)  // bright is fine on dark
+            : UIColor(red: 0.541, green: 0.416, blue: 0.157, alpha: 1)  // #8A6A28
+    })
+
     // Butter soft background
     static let ffButterSoft = Color(UIColor { t in
         t.userInterfaceStyle == .dark
@@ -367,10 +380,11 @@ extension Color {
     static let milkCoral   = Color.ffTerra
     static let milkSage    = Color.ffSage
     static let milkWarn    = Color.ffButter
+    // Brick-toned red so danger sits in the warm family instead of pure red.
     static let milkDanger  = Color(UIColor { t in
         t.userInterfaceStyle == .dark
-            ? UIColor(red: 1.00, green: 0.45, blue: 0.45, alpha: 1)
-            : UIColor(red: 0.75, green: 0.22, blue: 0.22, alpha: 1)
+            ? UIColor(red: 1.00, green: 0.478, blue: 0.373, alpha: 1)  // #FF7A5F
+            : UIColor(red: 0.722, green: 0.259, blue: 0.180, alpha: 1)  // #B8422E
     })
     static let milkCream   = Color.ffBg
     static let cardBg      = Color.ffSurface
@@ -426,10 +440,13 @@ struct FFCard<Content: View>: View {
     }
 }
 
-/// Encouragement strip with leaf icon and sage tint
+/// Encouragement strip with leaf icon and sage tint. Pass `onDismiss` to show
+/// a subtle × — decorative strips shouldn't be permanent fixtures for users
+/// who read them as clutter.
 struct FFEncouragement: View {
     let message: String
     var icon: String = "leaf.fill"
+    var onDismiss: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: 10) {
@@ -440,9 +457,24 @@ struct FFEncouragement: View {
                 .font(.ff(size: 14, weight: .regular))
                 .italic()
                 .foregroundStyle(Color.ffInk2)
+            if let onDismiss {
+                Spacer(minLength: 4)
+                Button {
+                    Haptics.light()
+                    onDismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.ff(size: 10, weight: .bold))
+                        .foregroundStyle(Color.ffInk3)
+                        .padding(8)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss")
+            }
         }
         .padding(.horizontal, Space.l)
-        .padding(.vertical, Space.m)
+        .padding(.vertical, onDismiss == nil ? Space.m : Space.s)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.ffSageSoft)
         .clipShape(RoundedRectangle(cornerRadius: Radius.l))

@@ -22,6 +22,8 @@ struct GoalView: View {
 
     @State private var editingGoal = false
     @State private var setupInitialMonths = 3
+    @State private var showTips = false
+    @AppStorage("encouragement_journey_dismissed") private var encouragementDismissed = false
 
     /// Nudge dismissal persists per goal (stamped with goalStartDate), so it
     /// doesn't reappear on every launch.
@@ -121,12 +123,22 @@ struct GoalView: View {
                     headerArea
                     heroSection
                     if mode == .building || mode == .maintaining {
-                        FFEncouragement(message: encouragementMessage)
+                        if !encouragementDismissed {
+                            FFEncouragement(
+                                message: encouragementMessage,
+                                onDismiss: {
+                                    withAnimation(.easeOut(duration: 0.2)) {
+                                        encouragementDismissed = true
+                                    }
+                                }
+                            )
+                        }
                         buildRateSection
                     }
                     milestonesSection
                     if mode == .building || mode == .maintaining {
                         goalAdjustPanel
+                        tipsCard
                     }
                 }
                 .padding(.horizontal, Space.screenPad)
@@ -157,6 +169,9 @@ struct GoalView: View {
                     target.goalSetupPromptShown = true
                     do { try context.save() } catch { print("GoalView: save failed:", error) }
                 }
+            }
+            .sheet(isPresented: $showTips) {
+                PumpingTipsView()
             }
             .onAppear {
                 if isActive { runLifecycleChecks() }
@@ -189,13 +204,60 @@ struct GoalView: View {
 
     private var headerArea: some View {
         VStack(alignment: .leading, spacing: 6) {
-            FFEyebrow(text: headerEyebrow)
+            HStack {
+                FFEyebrow(text: headerEyebrow)
+                Spacer()
+                Button {
+                    showTips = true
+                } label: {
+                    Image(systemName: "lightbulb")
+                        .font(.ff(size: 16))
+                        .foregroundStyle(Color.ffTerra)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Pumping tips")
+            }
             Text("Your journey")
                 .font(.ff(size: 34, weight: .regular, design: .serif))
                 .foregroundStyle(Color.ffInk)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 4)
+    }
+
+    /// Entry into the tips sheet — worded as help, never as a verdict on output.
+    private var tipsCard: some View {
+        Button {
+            showTips = true
+        } label: {
+            HStack(spacing: Space.m) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: IconTile.radius)
+                        .fill(Color.ffTerraSoft)
+                        .frame(width: IconTile.size, height: IconTile.size)
+                    Image(systemName: "lightbulb.fill")
+                        .font(.ff(size: IconTile.iconPt, weight: .semibold))
+                        .foregroundStyle(Color.ffTerra)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Pumping tips")
+                        .font(.ff(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.ffInk)
+                    Text("Ways to make more — and what causes dips")
+                        .font(.ff(size: 12))
+                        .foregroundStyle(Color.ffInk3)
+                }
+                Spacer(minLength: 6)
+                Image(systemName: "chevron.right")
+                    .font(.ff(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.ffInk3)
+            }
+            .padding(14)
+            .background(Color.ffSurface, in: RoundedRectangle(cornerRadius: Radius.xl))
+            .overlay(RoundedRectangle(cornerRadius: Radius.xl).stroke(Color.ffLine, lineWidth: 0.5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.ffPressable)
     }
 
     // MARK: - Hero (mode-driven)

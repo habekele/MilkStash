@@ -83,6 +83,7 @@ struct InventoryView: View {
             }
             .listStyle(.insetGrouped)
             .listSectionSpacing(Space.l)
+            .contentMargins(.bottom, Space.tabBarClearance, for: .scrollContent)
             .scrollContentBackground(.hidden)
             .background(Color.ffBg.ignoresSafeArea())
             .tracksTabBar()
@@ -626,7 +627,7 @@ struct FFInventoryRow: View {
                     .background(calColor)
                 Text(DateFormatter.calDay.string(from: bag.freezeDate))
                     .font(.ff(size: 16, weight: .bold, design: .serif))
-                    .foregroundStyle(calColor)
+                    .foregroundStyle(bag.isExpiringSoon(within: 14) ? Color.ffButterText : Color.ffTerra)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 2)
                     .background(calColor.opacity(0.12))
@@ -654,7 +655,7 @@ struct FFInventoryRow: View {
                 HStack(spacing: 5) {
                     if bag.isExpired         { TagBadge("Expired", color: .milkDanger) }
                     else if bag.isExpiringSoon(within: 14) {
-                        TagBadge("Use in \(max(daysLeft, 0))d", color: Color.ffButter)
+                        TagBadge("Use in \(max(daysLeft, 0))d", color: Color.ffButterText)
                     }
                     if bag.status == .used      { TagBadge("Used", color: Color.ffInk3) }
                     if bag.status == .discarded { TagBadge("Discarded", color: .milkDanger) }
