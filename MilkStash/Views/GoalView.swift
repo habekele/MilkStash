@@ -47,9 +47,16 @@ struct GoalView: View {
     private var ozRemaining: Double { max(targetOz - currentOz, 0) }
     private var isGoalReached: Bool { currentOz >= targetOz }
 
-    // Freeze rate (oz/day). Shares one definition with the drawdown math via StashService.
-    private var dailyBuildRate: Double { StashService.buildRate(bags: allBags, over: 14) }
+    // Freeze rate (oz/day) over the last 14 days, at as-frozen volume; 0 when
+    // nothing was frozen. Shares one definition with the drawdown math via StashService.
+    private var dailyBuildRate: Double { StashService.buildRate(bags: allBags, events: usageEvents, over: 14) }
     private var weeklyBuildRate: Double { dailyBuildRate * 7.0 }
+
+    /// Pace for the goal ETA only: falls back to the lifetime average when
+    /// nothing was frozen recently, so a short pause doesn't blank the estimate.
+    private var goalPaceRate: Double {
+        StashService.buildRate(bags: allBags, events: usageEvents, over: 14, fallbackToLifetime: true)
+    }
 
     // MARK: - Drawdown numbers
     private var consumptionRate: Double { StashService.consumptionRate(events: usageEvents, over: 14) }
@@ -80,8 +87,9 @@ struct GoalView: View {
 
     private var daysUntilGoal: Int? {
         guard !isGoalReached else { return 0 }
-        guard dailyBuildRate > 0.01 else { return nil }
-        return Int(ceil(ozRemaining / dailyBuildRate))
+        let rate = goalPaceRate
+        guard rate > 0.01 else { return nil }
+        return Int(ceil(ozRemaining / rate))
     }
 
     private var estimatedDate: Date? {
@@ -89,19 +97,9 @@ struct GoalView: View {
         return Calendar.current.date(byAdding: .day, value: days, to: Date())
     }
 
-    // Last 14 days: oz per day slot (one value per day)
+    // Last 14 days: oz frozen per day slot (one value per day, as-frozen volume)
     private var last14DayAmounts: [Double] {
-        var result = Array(repeating: 0.0, count: 14)
-        let cal = Calendar.current
-        let today = cal.startOfDay(for: Date())
-        for bag in allBags {
-            let bagDay = cal.startOfDay(for: bag.freezeDate)
-            let diff = cal.dateComponents([.day], from: bagDay, to: today).day ?? 0
-            if diff >= 0 && diff < 14 {
-                result[13 - diff] += bag.totalVolumeOz
-            }
-        }
-        return result
+        StashService.dailyFrozenOz(bags: allBags, events: usageEvents, days: 14)
     }
 
     private var milestoneDefs: [(oz: Double, label: String)] {

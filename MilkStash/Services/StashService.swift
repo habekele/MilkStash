@@ -27,27 +27,98 @@ struct StashService {
         return totalOz / dailyOz
     }
 
+    /// The oz/day that "days of stash" divides by — the single definition
+    /// shared by Home and the widget so they never show different numbers.
+    /// Once the goal has been reached and there's real usage, observed
+    /// consumption (matching the Journey drawdown card); before then, the
+    /// planned daily intake from Settings.
+    static func daysOfStashRate(settings: AppSettings?, events: [UsageEvent], asOf: Date = Date()) -> Double {
+        let planned = settings?.effectiveDailyOzGoal ?? 25.0
+        guard settings?.goalEverReached == true else { return planned }
+        let observed = consumptionRate(events: events, over: 14, asOf: asOf)
+        return observed > 0.01 ? observed : planned
+    }
+
     // MARK: - Build & drawdown rates
 
-    /// Average oz/day *frozen* over the trailing `days` window. Mirrors the
-    /// original GoalView.dailyBuildRate: prefer recent freezes, fall back to a
-    /// lifetime average (floored at 30 days) when there's nothing recent.
-    /// Pass all bags regardless of status — a bag counts as "built" the day it
-    /// was frozen, even if later used.
-    static func buildRate(bags: [MilkBag], over days: Int = 14, asOf: Date = Date()) -> Double {
+    /// Milk bags pulled from each Brick by `.used` events, keyed by Brick id.
+    /// Only events at or after `since` are decoded: a Brick frozen inside a
+    /// window can't have been used before the window began, so callers pass
+    /// the window start and skip decoding the rest of history.
+    static func usedBagsByBrick(events: [UsageEvent], since: Date = .distantPast) -> [UUID: Int] {
+        var used: [UUID: Int] = [:]
+        for event in events where event.timestamp >= since && event.kind == .used {
+            for line in event.lines {
+                used[line.bagId, default: 0] += line.milkBags
+            }
+        }
+        return used
+    }
+
+    /// Volume a Brick held when it was frozen. Using milk decrements
+    /// `milkBagCount`, so `totalVolumeOz` is only what's *left*; this adds back
+    /// the bags logged as used from it. Discards don't decrement the count, so
+    /// they need no adjustment.
+    static func frozenOz(of bag: MilkBag, usedBags: [UUID: Int]) -> Double {
+        Double(bag.milkBagCount + (usedBags[bag.id] ?? 0)) * bag.volumePerBagOz
+    }
+
+    /// Average oz/day *frozen* over the trailing `days` window, counting each
+    /// Brick at the volume it was frozen with — not what's left after use.
+    /// Pass all bags regardless of status: a bag counts as "built" the day it
+    /// was frozen, even if later used or discarded.
+    ///
+    /// With nothing frozen in the window this returns 0, which is what the
+    /// drawdown math needs (a parent who has stopped pumping isn't freezing).
+    /// `fallbackToLifetime` instead returns the lifetime average (span floored
+    /// at 30 days); only the building-mode goal ETA uses it, so a short pause
+    /// doesn't blank the estimate.
+    static func buildRate(
+        bags: [MilkBag],
+        events: [UsageEvent],
+        over days: Int = 14,
+        asOf: Date = Date(),
+        fallbackToLifetime: Bool = false
+    ) -> Double {
+        guard days > 0 else { return 0 }
         let cal = Calendar.current
         let cutoff = cal.date(byAdding: .day, value: -days, to: asOf) ?? asOf
         let recent = bags.filter { $0.freezeDate >= cutoff }
         if !recent.isEmpty {
-            let recentOz = recent.map(\.totalVolumeOz).reduce(0, +)
+            let used = usedBagsByBrick(events: events, since: cutoff)
+            let recentOz = recent.map { frozenOz(of: $0, usedBags: used) }.reduce(0, +)
             return recentOz / Double(days)
         }
 
-        guard !bags.isEmpty,
-              let oldest = bags.map(\.freezeDate).min() else { return 0 }
-        let span = max(cal.dateComponents([.day], from: oldest, to: asOf).day ?? 30, 30)
-        let totalOz = bags.map(\.totalVolumeOz).reduce(0, +)
-        return totalOz / Double(span)
+        guard fallbackToLifetime else { return 0 }
+        // Everything ever frozen = what's left in every Brick + everything ever
+        // used. Summing event totals avoids decoding all of history, and keeps
+        // milk used from Bricks that were later deleted.
+        let usedEvents = events.filter { $0.kind == .used }
+        guard let start = (bags.map(\.freezeDate) + usedEvents.map(\.timestamp)).min() else { return 0 }
+        let span = max(cal.dateComponents([.day], from: start, to: asOf).day ?? 30, 30)
+        let remainingOz = bags.map(\.totalVolumeOz).reduce(0, +)
+        let usedOz = usedEvents.map(\.totalVolumeOz).reduce(0, +)
+        return (remainingOz + usedOz) / Double(span)
+    }
+
+    /// Oz frozen on each of the last `days` calendar days, oldest first (the
+    /// last element is today), at each Brick's as-frozen volume. Feeds the
+    /// Journey tab's 14-day bar chart.
+    static func dailyFrozenOz(bags: [MilkBag], events: [UsageEvent], days: Int = 14, asOf: Date = Date()) -> [Double] {
+        guard days > 0 else { return [] }
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: asOf)
+        let start = cal.date(byAdding: .day, value: -(days - 1), to: today) ?? today
+        let used = usedBagsByBrick(events: events, since: start)
+        var result = Array(repeating: 0.0, count: days)
+        for bag in bags {
+            let diff = cal.dateComponents([.day], from: cal.startOfDay(for: bag.freezeDate), to: today).day ?? 0
+            if diff >= 0 && diff < days {
+                result[days - 1 - diff] += frozenOz(of: bag, usedBags: used)
+            }
+        }
+        return result
     }
 
     /// Average oz/day *consumed* over the trailing `days` window. Counts `.used`
@@ -167,7 +238,10 @@ struct StashService {
         selections: [UUID: Int],
         bags: [MilkBag]
     ) -> [FIFOItem] {
-        let lookup = Dictionary(uniqueKeysWithValues: bags.map { ($0.id, $0) })
+        // Brick ids aren't guaranteed unique: Undo after a delete re-inserts the
+        // same id, and CloudKit can briefly sync both records. Keep the first
+        // rather than trapping, so a selection is charged to one record only.
+        let lookup = Dictionary(bags.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var items: [FIFOItem] = []
         for (id, take) in selections where take > 0 {
             guard let bag = lookup[id] else { continue }
@@ -252,6 +326,55 @@ struct StashService {
         bag.status = .discarded
         try context.save()
         return event
+    }
+
+    // MARK: - Status changes
+
+    /// Whether Restore makes sense. A used-up Brick has no bags left to put
+    /// back — its milk went to feeds that History rightly keeps.
+    static func canRestore(_ bag: MilkBag) -> Bool {
+        bag.status != .inStash && bag.milkBagCount > 0
+    }
+
+    /// Move a Brick to `newStatus` the way the dedicated actions do, so History
+    /// stays in step with the stash. Restore and the Edit sheet's status picker
+    /// both go through here:
+    /// - leaving Discarded drops that Brick's discard entry (the discard didn't stand);
+    /// - becoming Discarded logs a discard, like the swipe action;
+    /// - becoming Used logs a use of every bag left, like Use Milk;
+    /// - becoming In Stash from Used leaves History alone: those feeds happened.
+    /// Callers must not put an empty Brick back in stash (see `canRestore`).
+    /// Throws if the save fails; callers should `rollback()` the context.
+    static func setStatus(_ newStatus: BagStatus, of bag: MilkBag, unit: MilkUnit, context: ModelContext) throws {
+        guard newStatus != bag.status else { return }
+        assert(newStatus != .inStash || bag.milkBagCount > 0, "Restoring an empty Brick — check canRestore")
+
+        if bag.status == .discarded, let entry = latestDiscardEvent(for: bag, context: context) {
+            context.delete(entry)
+        }
+        switch newStatus {
+        case .discarded where bag.milkBagCount > 0:
+            try discard(bag: bag, unit: unit, context: context)
+        case .used where bag.milkBagCount > 0:
+            let wholeBrick = FIFOItem(bag: bag, takeOz: bag.totalVolumeOz, wholeMilkBags: bag.milkBagCount)
+            try applyUse(plan: [wholeBrick], unit: unit, context: context)
+        default:
+            // Back in stash, or an empty Brick changing label: nothing to log.
+            bag.status = newStatus
+            try context.save()
+        }
+    }
+
+    /// The most recent discard entry for this Brick, if History still has one.
+    static func latestDiscardEvent(for bag: MilkBag, context: ModelContext) -> UsageEvent? {
+        let discarded = UsageKind.discarded.rawValue
+        let descriptor = FetchDescriptor<UsageEvent>(
+            predicate: #Predicate { $0.kindRaw == discarded },
+            sortBy: [SortDescriptor(\.timestamp, order: .reverse)]
+        )
+        let bagID = bag.id
+        let entries = (try? context.fetch(descriptor)) ?? []
+        return entries.first { $0.lines.contains { $0.bagId == bagID } }
     }
 
     // MARK: - History grouping

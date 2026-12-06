@@ -1,7 +1,7 @@
 // StashWidgetBridge.swift
-// Publishes a summary snapshot to the App Group whenever the app backgrounds,
-// and asks WidgetKit to re-render. Stash data only changes through the app,
-// so a snapshot-on-background is always accurate while the app is closed.
+// Publishes a summary snapshot to the App Group and asks WidgetKit to
+// re-render. Called only by StashSurfaces, which refreshes on backgrounding
+// and after any store change (including CloudKit imports from other devices).
 
 import Foundation
 import WidgetKit
@@ -10,13 +10,14 @@ enum StashWidgetBridge {
     static let appGroupID = "group.Henok.MilkStash"
     static let snapshotKey = "stash_snapshot_v1"
 
-    static func publish(bags: [MilkBag], settings: AppSettings?) {
+    static func publish(bags: [MilkBag], events: [UsageEvent], settings: AppSettings?) {
         guard let defaults = UserDefaults(suiteName: appGroupID) else { return }
 
         let stash = bags.filter { $0.status == .inStash }
         let totalOz = stash.map(\.totalVolumeOz).reduce(0, +)
         let bagCount = stash.map(\.milkBagCount).reduce(0, +)
-        let dailyOz = settings?.effectiveDailyOzGoal ?? 25.0
+        // Same rule as Home's "about N days", so the two never disagree.
+        let dailyOz = StashService.daysOfStashRate(settings: settings, events: events)
 
         var snapshot: [String: Any] = [
             "totalOz": totalOz,

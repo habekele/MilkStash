@@ -7,6 +7,8 @@ import SwiftData
 struct MilkStashApp: App {
     let container: ModelContainer
     let isScreenshotMode: Bool
+    /// Reminders + widget refresher; nil in screenshot mode.
+    private let surfaces: StashSurfaces?
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -33,6 +35,11 @@ struct MilkStashApp: App {
 
         if !screenshotMode {
             NotificationRouter.shared.attach()
+            let s = StashSurfaces(container: container)
+            s.observeStoreChanges()
+            surfaces = s
+        } else {
+            surfaces = nil
         }
     }
 
@@ -54,13 +61,11 @@ struct MilkStashApp: App {
         }
         .modelContainer(container)
         .onChange(of: scenePhase) { _, phase in
-            // Backgrounding is the moment stash state stops changing — refresh
-            // everything the system shows while the app is closed.
-            guard phase == .background, !isScreenshotMode else { return }
-            let bags = (try? container.mainContext.fetch(FetchDescriptor<MilkBag>())) ?? []
-            let settings = (try? container.mainContext.fetch(FetchDescriptor<AppSettings>()))?.first
-            ExpiryNotifications.refresh(bags: bags)
-            StashWidgetBridge.publish(bags: bags, settings: settings)
+            // Backgrounding: refresh everything the system shows while the app
+            // is closed, right away. Store changes (including CloudKit imports
+            // from other devices) also refresh it, via StashSurfaces.
+            guard phase == .background else { return }
+            surfaces?.refreshNow()
         }
     }
 

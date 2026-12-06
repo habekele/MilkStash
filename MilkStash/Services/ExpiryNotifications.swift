@@ -1,7 +1,7 @@
 // ExpiryNotifications.swift
-// Local "use soon" reminders, scheduled from the current stash whenever the
-// app backgrounds. Stash data only changes through the app, so the pending
-// set is always accurate while the app is closed.
+// Local "use soon" reminders, rebuilt from the current stash by StashSurfaces
+// on backgrounding and after any store change (including CloudKit imports
+// from other devices).
 
 import Foundation
 import UserNotifications
@@ -14,12 +14,12 @@ enum ExpiryNotifications {
     static let openUseMilk = Notification.Name("ffOpenUseMilk")
 
     /// Plain-data snapshot so scheduling can hop queues without touching
-    /// models — including the pre-formatted date, since the shared
-    /// DateFormatter is main-thread-only.
+    /// models — including the pre-formatted date and amount, since the shared
+    /// DateFormatter and UnitConversion are main-actor only.
     struct Item: Sendable {
         let id: UUID
         let bagCount: Int
-        let totalOz: Double
+        let amountText: String
         let expires: Date
         let expiresText: String
     }
@@ -37,10 +37,11 @@ enum ExpiryNotifications {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
-    /// Rebuild all pending expiry reminders from the current stash.
+    /// Rebuild all pending expiry reminders from the current stash, with
+    /// amounts in the user's preferred `unit`.
     /// Called on the main actor; everything crossing into the notification
     /// center's queues below is plain Sendable data.
-    static func refresh(bags: [MilkBag]) {
+    static func refresh(bags: [MilkBag], unit: MilkUnit) {
         let items = bags
             .filter { $0.status == .inStash && $0.milkBagCount > 0 }
             .sorted { $0.expirationDate < $1.expirationDate }
@@ -48,7 +49,7 @@ enum ExpiryNotifications {
             .map {
                 Item(id: $0.id,
                      bagCount: $0.milkBagCount,
-                     totalOz: $0.totalVolumeOz,
+                     amountText: UnitConversion.formatted($0.totalVolumeOz, in: unit, decimals: 0),
                      expires: $0.expirationDate,
                      expiresText: DateFormatter.freeze.string(from: $0.expirationDate))
             }
@@ -84,8 +85,7 @@ enum ExpiryNotifications {
             let content = UNMutableNotificationContent()
             content.title = "Use this milk soon"
             let bags = "\(item.bagCount) bag\(item.bagCount == 1 ? "" : "s")"
-            let oz = String(format: "%.0f oz", item.totalOz)
-            content.body = "\(bags) (\(oz)) expire\(item.bagCount == 1 ? "s" : "") on \(item.expiresText) — oldest first."
+            content.body = "\(bags) (\(item.amountText)) expire\(item.bagCount == 1 ? "s" : "") on \(item.expiresText) — oldest first."
             content.sound = .default
             content.userInfo = ["action": "useMilk"]
 

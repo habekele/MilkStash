@@ -172,7 +172,7 @@ final class AddEditBagViewModel {
             existing.slotBin = slotBin
             existing.labelCode = labelCode
             existing.notes = notes
-            existing.status = status
+            // Status is applied below via StashService, after these edits.
         } else {
             let newBag = MilkBag(
                 volumePerBag: volumePerBag,
@@ -189,10 +189,19 @@ final class AddEditBagViewModel {
             context.insert(newBag)
         }
         do {
-            try context.save()
+            if let existing = bag, existing.status != status {
+                // Same path as the swipe actions, so History logs (or drops)
+                // the matching entry. Saves the field edits above too.
+                try StashService.setStatus(status, of: existing, unit: settings.preferredUnit, context: context)
+            } else {
+                try context.save()
+            }
             validationError = nil
             return true
         } catch {
+            // Drop the half-applied edits so a retry starts clean (and a
+            // retried add can't insert the Brick twice).
+            context.rollback()
             validationError = "Couldn't save your changes. Please try again."
             return false
         }
