@@ -50,14 +50,10 @@ struct HomeView: View {
     // MARK: - Derived values
     private var totalOz: Double   { vm.totalOz(stashBags) }
     private var unit: MilkUnit    { appSettings.preferredUnit }
-    // Once the goal's been reached and there's real usage, "days of stash" is
-    // driven by observed consumption so Home agrees with the Journey drawdown
-    // card. Before then (still building), fall back to the planned goal rate.
+    // Observed consumption once the goal's been reached, else the planned
+    // daily intake. Shared with the widget via StashService so they agree.
     private var days: Double {
-        let observed = StashService.consumptionRate(events: recentUsed, over: 14)
-        let rate = (appSettings.goalEverReached && observed > 0.01)
-            ? observed
-            : appSettings.effectiveDailyOzGoal
+        let rate = StashService.daysOfStashRate(settings: appSettings, events: recentUsed)
         return vm.daysWorth(stashBags, dailyOz: rate)
     }
     private var ziplocks: Int     { vm.ziplockCount(stashBags) }

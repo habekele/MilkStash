@@ -412,7 +412,7 @@ struct InventoryView: View {
                 ? { bagToUse = bag } : nil,
             onDiscard: bag.status == .inStash
                 ? { performDiscard(bag) } : nil,
-            onRestore: bag.status != .inStash
+            onRestore: StashService.canRestore(bag)
                 ? { restore(bag) } : nil,
             onDelete: { performDelete(bag) }
         )
@@ -439,7 +439,7 @@ struct InventoryView: View {
                     performDiscard(bag)
                 } label: { Label("Discard", systemImage: "xmark.circle") }
                 .tint(Color.ffButter)
-            } else {
+            } else if StashService.canRestore(bag) {
                 Button {
                     restore(bag)
                 } label: { Label("Restore", systemImage: "arrow.uturn.left") }
@@ -460,7 +460,7 @@ struct InventoryView: View {
                 Button {
                     performDiscard(bag)
                 } label: { Label("Discard", systemImage: "xmark.circle") }
-            } else {
+            } else if StashService.canRestore(bag) {
                 Button {
                     restore(bag)
                 } label: { Label("Restore", systemImage: "arrow.uturn.left") }
@@ -542,8 +542,13 @@ struct InventoryView: View {
     }
 
     private func restore(_ bag: MilkBag) {
-        bag.status = .inStash
-        do { try context.save() } catch { print("InventoryView: save failed:", error) }
+        // Goes through StashService so a restored discard also leaves History.
+        do {
+            try StashService.setStatus(.inStash, of: bag, unit: appSettings.preferredUnit, context: context)
+        } catch {
+            context.rollback()
+            print("InventoryView: restore failed:", error)
+        }
     }
 }
 
